@@ -100,7 +100,7 @@ const ClaimDetail = ({ claimName, onClose, onDone, onSessionExpired }) => {
                       <Text style={[s.hoursBig, isRejected && s.struck]}>{hrs(row.hours)}</Text>
                     </View>
                     <Text style={s.cardMeta}>
-                      {row.in_time ? `${clock(row.in_time)} – ${clock(row.out_time)} · ` : ''}{SOURCE_LABEL[row.source] || row.source}
+                      {row.in_time ? `${clock(row.in_time)} – ${clock(row.out_time)} · ` : ''}{SOURCE_LABEL[row.source] || row.source}{row.activity_type ? ` · ${row.activity_type}` : ''}
                     </Text>
                     {row.activities_performed ? <Text style={s.cardText}>{row.activities_performed}</Text> : null}
                     <TouchableOpacity style={[s.toggle, isRejected && s.toggleOn]} onPress={() => toggle(row.name)} activeOpacity={0.8}>

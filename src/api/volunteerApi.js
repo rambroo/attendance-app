@@ -73,7 +73,46 @@ export const addManualLog = async ({ date, hours, activityType, location, activi
   return r.data.message;
 };
 
-// ── Approver (Volunteer Coordinator / CEO) ───────────────────────────────────
+// Rating of the session just punched out of. Offline → kept on the phone and
+// sent by flushFeedbackQueue(); a refusal from the server (e.g. a low rating
+// with no reason) is thrown so the form can show it.
+const FEEDBACK_QUEUE_KEY = 'volunteer_feedback_queue';
+
+const postFeedback = (f) => apiClient.post(`${M}.submit_session_feedback`, {
+  rating: f.stars,
+  activity_type: f.activityType || null,
+  remarks: f.remarks || null,
+  problem: f.problem || null,
+  punch_time: f.punchTime || null,
+});
+
+export const submitSessionFeedback = async (f) => {
+  try {
+    const r = await postFeedback(f);
+    return r.data.message;
+  } catch (e) {
+    if (e.response || e.sessionExpired) throw e;
+    const queue = (await getCache(FEEDBACK_QUEUE_KEY)) || [];
+    await setCache(FEEDBACK_QUEUE_KEY, [...queue, f]);
+    return { queued: true };
+  }
+};
+
+export const flushFeedbackQueue = async () => {
+  const queue = (await getCache(FEEDBACK_QUEUE_KEY)) || [];
+  if (!queue.length) return;
+  const left = [];
+  for (const f of queue) {
+    try {
+      await postFeedback(f);
+    } catch (e) {
+      if (!e.response) left.push(f);   // still offline: keep it; a server refusal is dropped
+    }
+  }
+  await setCache(FEEDBACK_QUEUE_KEY, left);
+};
+
+// ── Approver (coordinator, CEO, or the approver for an activity type) ────────
 
 export const getPendingClaims = async () => {
   const r = await apiClient.get(`${M}.get_pending_claims`);

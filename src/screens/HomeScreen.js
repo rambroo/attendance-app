@@ -22,6 +22,8 @@ import {
 } from '../utils/punchQueue';
 import { getStoredUser } from '../api/authApi';
 import PunchModal from '../components/PunchModal';
+import SessionFeedbackModal from '../components/SessionFeedbackModal';
+import { getCachedAppContext, flushFeedbackQueue } from '../api/volunteerApi';
 import HistoryScreen from './HistoryScreen';
 
 // How often to retry a stuck queue while the screen is open. The app has no
@@ -143,6 +145,7 @@ const HomeScreen = ({ onOpenProfile, onSessionExpired }) => {
   const [modalVisible, setModalVisible] = useState(false);
   const [isOffline, setIsOffline]       = useState(false);
   const [pending, setPending]           = useState([]);   // punches awaiting sync
+  const [feedback, setFeedback]         = useState(null); // { punchTime, threshold } after a volunteer punches out
 
   // Mirrors the merged checkin list so callbacks can read it without going
   // stale, the same reason employeeRef exists.
@@ -232,6 +235,7 @@ const HomeScreen = ({ onOpenProfile, onSessionExpired }) => {
   const syncNow = useCallback(async () => {
     const emp = employeeRef.current;
     if (!emp) return;
+    flushFeedbackQueue();   // feedback given offline; independent of the punch queue
     const result = await flushQueue();
     if (result.skipped) return;           // another flush was already running
     await refreshPending();
@@ -304,7 +308,18 @@ const HomeScreen = ({ onOpenProfile, onSessionExpired }) => {
     setLastMsg(logType === 'IN' ? `Checked In at ${t}` : `Checked Out at ${t}`);
 
     syncNow();   // deliberately not awaited
+
+    // Volunteers rate every session as they punch out.
+    if (logType === 'OUT') {
+      const ctx = await getCachedAppContext();
+      if (ctx.volunteer) setFeedback({ punchTime: formatDateTime(now), threshold: ctx.feedback_issue_below || 3 });
+    }
   }, [syncNow]);
+
+  const handleFeedbackDone = useCallback((msg) => {
+    setFeedback(null);
+    if (msg) setLastMsg(msg);
+  }, []);
 
   const getGreeting = useCallback(() => {
     const h = new Date().getHours();
@@ -372,6 +387,12 @@ const HomeScreen = ({ onOpenProfile, onSessionExpired }) => {
         onConfirm={handleModalConfirm}
         onCancel={handleCloseModal}
         punching={false}
+      />
+      <SessionFeedbackModal
+        visible={!!feedback}
+        punchTime={feedback?.punchTime}
+        threshold={feedback?.threshold}
+        onDone={handleFeedbackDone}
       />
 
       {/* ── Header ── */}
