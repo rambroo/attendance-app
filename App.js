@@ -21,6 +21,9 @@ import ShiftsScreen from './src/screens/ShiftsScreen';
 import KioskScreen from './src/screens/KioskScreen';
 import TasksScreen from './src/screens/TasksScreen';
 import MeScreen from './src/screens/MeScreen';
+import HoursScreen from './src/screens/HoursScreen';
+import ApprovalsScreen from './src/screens/ApprovalsScreen';
+import { getAppContext, getCachedAppContext, clearVolunteerCache } from './src/api/volunteerApi';
 import { isAuthenticated, logout, silentReLogin, clearSavedCredentials } from './src/api/authApi';
 import { isSiteConfigured, isKioskMode, clearSiteConfig, getSiteUrl, saveSiteConfig } from './src/utils/siteConfig';
 import { resetServerCaps } from './src/utils/serverCaps';
@@ -39,11 +42,16 @@ const MeStack = createStackNavigator();
 //   Tasks — to-dos assigned to them
 //   Me    — profile, plus everything else (leaves, shifts, salary, theme,
 //           logout). New features that don't need a tab go in Me.
+// Two more appear only for the people they apply to (techniti sites):
+//   Hours     — a volunteer's approved hours and approval requests
+//   Approvals — volunteer hours waiting for a coordinator or the CEO
 // [focused, unfocused] Ionicons names.
 const TAB_ICONS = {
-  Home:  ['finger-print',  'finger-print-outline'],
-  Tasks: ['clipboard',     'clipboard-outline'],
-  Me:    ['person-circle', 'person-circle-outline'],
+  Home:      ['finger-print',  'finger-print-outline'],
+  Hours:     ['hourglass',     'hourglass-outline'],
+  Approvals: ['checkmark-done-circle', 'checkmark-done-circle-outline'],
+  Tasks:     ['clipboard',     'clipboard-outline'],
+  Me:        ['person-circle', 'person-circle-outline'],
 };
 
 // The Me tab is a stack: the menu, and the screens it opens (each with a back
@@ -74,6 +82,19 @@ function MainTabs({ loginKey, handleLogout, handleSessionExpired }) {
   const insets = useSafeAreaInsets();
   const navBarPad = Math.max(insets.bottom, 6);
 
+  // Whether to show the Hours and Approvals tabs. The cached answer paints
+  // first so the tab bar doesn't jump on every launch.
+  const [ctx, setCtx] = useState(null);
+  useEffect(() => {
+    let live = true;
+    getCachedAppContext().then((c) => { if (live) setCtx((cur) => cur || c); });
+    getAppContext()
+      .then((c) => { if (live) setCtx(c); })
+      .catch((e) => { if (e.sessionExpired) handleSessionExpired(); });
+    return () => { live = false; };
+  }, [loginKey, handleSessionExpired]);
+  const setApprovalCount = useCallback((n) => setCtx((c) => (c ? { ...c, pending_approvals: n } : c)), []);
+
   return (
     <Tab.Navigator
       key={loginKey}
@@ -93,6 +114,19 @@ function MainTabs({ loginKey, handleLogout, handleSessionExpired }) {
           <HomeScreen onOpenProfile={() => navigation.navigate('Me', { screen: 'MeHome' })} onSessionExpired={handleSessionExpired} />
         )}
       </Tab.Screen>
+      {ctx?.volunteer ? (
+        <Tab.Screen name="Hours" options={{ tabBarLabel: 'Hours' }}>
+          {() => <HoursScreen onSessionExpired={handleSessionExpired} />}
+        </Tab.Screen>
+      ) : null}
+      {ctx?.can_approve ? (
+        <Tab.Screen
+          name="Approvals"
+          options={{ tabBarLabel: 'Approvals', tabBarBadge: ctx.pending_approvals || undefined }}
+        >
+          {() => <ApprovalsScreen onSessionExpired={handleSessionExpired} onCountChange={setApprovalCount} />}
+        </Tab.Screen>
+      ) : null}
       <Tab.Screen name="Tasks" options={{ tabBarLabel: 'Tasks' }}>
         {() => <TasksScreen onSessionExpired={handleSessionExpired} />}
       </Tab.Screen>
@@ -107,7 +141,7 @@ const AUTH_KEYS = [
   'authToken', 'apiKey', 'authMethod',
   'userEmail', 'userName', 'isLoggedIn',
   'sessionId', 'employeeId', 'employeeName',
-  'department', 'designation', 'sessionUser',
+  'department', 'designation', 'sessionUser', 'volunteer_context',
 ];
 
 // Catches unexpected render/runtime errors so a release build shows a
@@ -287,6 +321,7 @@ function Root() {
         style: 'destructive',
         onPress: async () => {
           try { await logout(); } catch (e) { console.warn('Logout error:', e); }
+          clearVolunteerCache();
           setLoggedIn(false);
         },
       },
