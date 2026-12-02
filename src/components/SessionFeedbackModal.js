@@ -6,11 +6,20 @@ import {
 import { C, themed } from '../utils/theme';
 import { getLogOptions, submitSessionFeedback, errorText } from '../api/volunteerApi';
 
-// Shown to a volunteer right after they punch out. Every session gets a star
-// rating; at or below the threshold they must say what went wrong, and the
-// server raises it as an issue for the volunteer team. There is no skip: the
-// form replaces the paper log sheet's remarks column.
-const SessionFeedbackModal = ({ visible, punchTime, threshold = 3, onDone }) => {
+// Shown to a volunteer right after they punch out. They confirm the hours
+// worked and what they did, and rate the session; submitting sends the hours
+// for approval. At or below the threshold they must say what went wrong, and
+// the server raises it as an issue for the volunteer team. There is no skip:
+// the form replaces the paper log sheet.
+const parseTime = (t) => (t ? new Date(String(t).replace(' ', 'T')) : null);
+const clock = (d) => d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+const duration = (mins) => {
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
+};
+const hrs = (n) => `${Number(n || 0).toFixed(2).replace(/\.?0+$/, '')} h`;
+
+const SessionFeedbackModal = ({ visible, inTime, punchTime, threshold = 3, onDone }) => {
   const [types, setTypes]       = useState([]);
   const [activity, setActivity] = useState(null);
   const [stars, setStars]       = useState(0);
@@ -26,17 +35,22 @@ const SessionFeedbackModal = ({ visible, punchTime, threshold = 3, onDone }) => 
   }, [visible]);
 
   const low = stars > 0 && stars <= threshold;
+  const start = parseTime(inTime), end = parseTime(punchTime);
+  const worked = start && end && end > start ? Math.round((end - start) / 60000) : null;
 
   const send = async () => {
+    if (types.length && !activity) { setError('Choose what you did, so the right person approves your hours.'); return; }
     if (!stars) { setError('Tap the stars to rate this session.'); return; }
     if (low && !problem.trim()) { setError('Please tell us what did not go well, so we can fix it.'); return; }
     setSending(true);
     setError('');
     try {
       const r = await submitSessionFeedback({ stars, activityType: activity, remarks, problem: low ? problem : '', punchTime });
-      onDone(r.queued
-        ? 'Feedback saved. It will be sent when you are back online.'
-        : low ? 'Thank you. The volunteer team will look into it.' : 'Thank you for your feedback!');
+      const sent = r.queued
+        ? 'Saved. Your hours will be sent for approval when you are back online.'
+        : r.sent_hours ? `${hrs(r.sent_hours)} sent for approval.`
+        : 'Saved. Your hours will be sent for approval as soon as your punch reaches the office.';
+      onDone(low ? `${sent} The volunteer team will look into the problem.` : sent);
     } catch (e) {
       setError(errorText(e, 'Could not send your feedback. Try again.'));
     } finally {
@@ -49,12 +63,19 @@ const SessionFeedbackModal = ({ visible, punchTime, threshold = 3, onDone }) => 
       <KeyboardAvoidingView style={S.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={S.sheet}>
           <ScrollView keyboardShouldPersistTaps="handled">
-            <Text style={S.title}>How was today's session?</Text>
-            <Text style={S.sub}>Your feedback goes to the volunteer team.</Text>
+            <Text style={S.title}>Confirm today's session</Text>
+            <Text style={S.sub}>Your hours go for approval when you submit.</Text>
+
+            {worked !== null && (
+              <View style={S.hours}>
+                <Text style={S.hoursValue}>{duration(worked)}</Text>
+                <Text style={S.hoursNote}>{clock(start)} – {clock(end)}</Text>
+              </View>
+            )}
 
             {types.length > 0 && (
               <>
-                <Text style={S.label}>What did you do?</Text>
+                <Text style={S.label}>What did you do? *</Text>
                 <View style={S.chips}>
                   {types.map((t) => (
                     <TouchableOpacity key={t} style={[S.chip, activity === t && S.chipOn]} onPress={() => setActivity(t)}>
@@ -106,7 +127,7 @@ const SessionFeedbackModal = ({ visible, punchTime, threshold = 3, onDone }) => 
             {!!error && <Text style={S.error}>{error}</Text>}
 
             <TouchableOpacity style={[S.button, sending && { opacity: 0.6 }]} onPress={send} disabled={sending}>
-              {sending ? <ActivityIndicator color={C.onBrand} /> : <Text style={S.buttonText}>{low ? 'Submit and raise issue' : 'Submit'}</Text>}
+              {sending ? <ActivityIndicator color={C.onBrand} /> : <Text style={S.buttonText}>{low ? 'Send hours and raise issue' : 'Confirm and send for approval'}</Text>}
             </TouchableOpacity>
           </ScrollView>
         </View>
@@ -120,6 +141,9 @@ const S = themed(() => StyleSheet.create({
   sheet:     { backgroundColor: C.card, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 22, maxHeight: '90%' },
   title:     { fontSize: 20, fontWeight: '800', color: C.textPrimary },
   sub:       { fontSize: 13, color: C.textSecond, marginTop: 4, marginBottom: 8 },
+  hours:     { backgroundColor: C.cardAlt, borderRadius: 14, padding: 14, marginTop: 8, alignItems: 'center' },
+  hoursValue:{ fontSize: 26, fontWeight: '800', color: C.textPrimary },
+  hoursNote: { fontSize: 13, color: C.textSecond, marginTop: 2 },
   label:     { fontSize: 13, fontWeight: '700', color: C.textSecond, marginTop: 16, marginBottom: 8 },
   chips:     { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip:      { borderWidth: 1, borderColor: C.border, borderRadius: 20, paddingVertical: 7, paddingHorizontal: 13, backgroundColor: C.cardAlt },
