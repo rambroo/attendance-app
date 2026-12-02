@@ -290,6 +290,7 @@ const HomeScreen = ({ onOpenProfile, onSessionExpired }) => {
 
     const logType = getNextPunchType(mergedRef.current);
     const now     = new Date();
+    const inTime  = logType === 'OUT' ? mergedRef.current.at(-1)?.time : null;   // the IN this OUT closes
 
     setModalVisible(false);   // close first — nothing below needs the network
     setLastMsg('');
@@ -309,10 +310,10 @@ const HomeScreen = ({ onOpenProfile, onSessionExpired }) => {
 
     syncNow();   // deliberately not awaited
 
-    // Volunteers rate every session as they punch out.
+    // Volunteers confirm and rate every session as they punch out.
     if (logType === 'OUT') {
       const ctx = await getCachedAppContext();
-      if (ctx.volunteer) setFeedback({ punchTime: formatDateTime(now), threshold: ctx.feedback_issue_below || 3 });
+      if (ctx.volunteer) setFeedback({ inTime, punchTime: formatDateTime(now), threshold: ctx.feedback_issue_below || 3 });
     }
   }, [syncNow]);
 
@@ -390,6 +391,7 @@ const HomeScreen = ({ onOpenProfile, onSessionExpired }) => {
       />
       <SessionFeedbackModal
         visible={!!feedback}
+        inTime={feedback?.inTime}
         punchTime={feedback?.punchTime}
         threshold={feedback?.threshold}
         onDone={handleFeedbackDone}
